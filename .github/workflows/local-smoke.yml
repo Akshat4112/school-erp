@@ -1,0 +1,58 @@
+name: School ERP cloud integration
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Only runtime source and independently authored demo fixtures.
+          # Do not check out the historical dump, uploads, or old artifacts.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.htaccess
+            /.dockerignore
+            /compose.yaml
+            /index.php
+            /application/
+            /system/
+            /public/
+            /dev/
+      - name: Confirm isolated source inputs
+        run: |
+          test ! -e school_erp.sql
+          test ! -e uploads
+          test ! -e dev/prepare-schema.py
+          test -f dev/demo-schema.sql
+      - name: Provision disposable synthetic-only compatibility environment
+        run: bash dev/cloud-bootstrap.sh
+      - name: PHP syntax checks
+        run: |
+          project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)"
+          docker compose -p "$project" -f compose.yaml exec -T web sh -c "find application/controllers application/models application/core -name '*.php' -print0 | xargs -0 -n1 php -l"
+      - name: Verify independent synthetic schema and zero students
+        run: |
+          project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)"
+          count="$(docker compose -p "$project" -f compose.yaml exec -T db sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -N -e "SELECT COUNT(*) FROM student;"' | tr -d '\r\n')"
+          test "$count" = "0"
+          echo "PASS: zero student records; seed independently checked exact three-table schema"
+      - name: Verify alternate-prefix rewrite with independent front controller fixture
+        run: bash dev/test-route-fixture.sh
+      - name: Tear down disposable environment
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)"
+            if [[ "$project" =~ ^schoolerp-synthetic-[a-f0-9]{16}$ ]]; then
+              docker compose -p "$project" -f compose.yaml down -v
+            fi
+          fi

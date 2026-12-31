@@ -1,0 +1,47 @@
+# Private, disposable, independently authored synthetic compatibility demo.
+# Not approved for public deployment; PHP 7.4 is unsupported.
+services:
+  web:
+    build:
+      context: .
+      dockerfile: dev/Dockerfile
+    environment:
+      CI_ENV: development
+      SCHOOLERP_BASE_URL: ${SCHOOLERP_BASE_URL:-http://localhost:8080/SchoolERP/}
+      SCHOOLERP_SESSION_PATH: /tmp/schoolerp-sessions
+      SCHOOLERP_DB_HOST: db
+      SCHOOLERP_DB_NAME: school_erp
+      SCHOOLERP_DB_USER: schoolerp
+      SCHOOLERP_DB_PASSWORD: ${SCHOOLERP_DB_PASSWORD:?Use the cloud bootstrap script}
+      SCHOOLERP_DEMO_ADMIN_PASSWORD: ${SCHOOLERP_DEMO_ADMIN_PASSWORD:?Use the cloud bootstrap script}
+    ports:
+      - "127.0.0.1:8080:80"
+    # Explicit, read-only application inputs. Never mount the repository root,
+    # historical SQL dump, original uploads, .env, Git metadata or workspace.
+    volumes:
+      - ./application:/var/www/html/SchoolERP/application:ro
+      - ./system:/var/www/html/SchoolERP/system:ro
+      - ./public:/var/www/html/SchoolERP/public:ro
+      - ./index.php:/var/www/html/SchoolERP/index.php:ro
+      - ./.htaccess:/var/www/html/SchoolERP/.htaccess:ro
+      - ./dev/seed-demo-admin.php:/opt/schoolerp/seed-demo-admin.php:ro
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: school_erp
+      MARIADB_USER: schoolerp
+      MARIADB_PASSWORD: ${SCHOOLERP_DB_PASSWORD:?Use the cloud bootstrap script}
+      MARIADB_ROOT_PASSWORD: ${SCHOOLERP_DB_ROOT_PASSWORD:?Use the cloud bootstrap script}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./dev/demo-schema.sql:/docker-entrypoint-initdb.d/01-demo-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  db_data:

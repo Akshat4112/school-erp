@@ -1,0 +1,5 @@
+# No historical records, uploads, credentials, or source in Docker build context.
+**
+!dev/
+!dev/Dockerfile
+!dev/apache-security.conf
