@@ -35,3 +35,32 @@ The current repository contains a historical SQL archive, but it is not an appro
 The demo exercises homepage/login/dashboard without mcrypt, not all legacy encryption or other workflows. PHP 7.2 removed the bundled mcrypt extension; installing an old extension is not a production modernization strategy. See [PHP 7.2 migration notes](https://www.php.net/manual/en/migration72.other-changes.php). A supported PHP/framework migration, authorization, CSRF, uploads, data provenance and full workflow tests remain required.
 
 See [Security policy](../SECURITY.md) for private vulnerability reporting.
+
+## Legacy Composer metadata and synthetic smoke guard
+
+The old root Composer metadata was inherited from the CodeIgniter framework
+and declared PHPUnit 4/5 and vfsStream 1.1 development tooling. This repository
+does not contain the corresponding framework test suite or PHPUnit configuration,
+and the isolated demo neither installs Composer packages nor mounts a vendor
+directory. The unused root development-only declarations were removed rather
+than force-installing old tooling or adding an unrelated PHPUnit migration.
+The Dependabot security-update job on the earlier manifest had no installed
+version to update because there was no lock or exact requirement. This removal
+is not a claim that a vulnerability was patched, that vendored libraries are
+secure, or that the legacy runtime is supported. Bundled third-party manifests
+and runtime dependencies are unchanged. If a modern Composer test suite is
+introduced, use a supported PHP/framework combination and its own reviewed
+versioned dependency lock.
+
+The automation scripts `dev/smoke-test.sh` and `dev/test-cloud-auth.sh` now
+accept only the documented `http://localhost:8080/SchoolERP/` (or its explicit
+IPv4 loopback equivalent), normalize it to `127.0.0.1`, disable curl proxy/config
+and do not follow redirects. They require the isolated v1 synthetic environment
+markers before any request; authentication additionally requires a single
+generated demo password. Never point these scripts at a forwarded/public URL
+or a school installation. This guard reduces accidental external requests; it
+does not prove a server is a trusted synthetic instance or certify security.
+Run the offline destination/environment guard regression with
+`bash dev/test-smoke-guards.sh`; it operates on a separate fictional .env and
+mock curl, not a network service. The actual existing synthetic integration
+sequence still runs locally within the dedicated environment.

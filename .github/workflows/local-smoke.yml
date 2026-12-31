@@ -33,6 +33,9 @@ jobs:
           test ! -e uploads
           test ! -e dev/prepare-schema.py
           test -f dev/demo-schema.sql
+
+      - name: Verify offline synthetic smoke destination and environment guards
+        run: bash dev/test-smoke-guards.sh
       - name: Provision disposable synthetic-only compatibility environment
         run: bash dev/cloud-bootstrap.sh
       - name: PHP syntax checks
