@@ -1,5 +1,5 @@
-# PRIVATE, disposable compatibility setup for Codespaces and GitHub Actions.
-# NOT approved for public deployment; legacy PHP is unsupported.
+# Private, disposable, independently authored synthetic compatibility demo.
+# Not approved for public deployment; PHP 7.4 is unsupported.
 services:
   web:
     build:
@@ -16,8 +16,15 @@ services:
       SCHOOLERP_DEMO_ADMIN_PASSWORD: ${SCHOOLERP_DEMO_ADMIN_PASSWORD:?Use the cloud bootstrap script}
     ports:
       - "127.0.0.1:8080:80"
+    # Explicit, read-only application inputs. Never mount the repository root,
+    # historical SQL dump, original uploads, .env, Git metadata or workspace.
     volumes:
-      - ./:/var/www/html/SchoolERP
+      - ./application:/var/www/html/SchoolERP/application:ro
+      - ./system:/var/www/html/SchoolERP/system:ro
+      - ./public:/var/www/html/SchoolERP/public:ro
+      - ./index.php:/var/www/html/SchoolERP/index.php:ro
+      - ./.htaccess:/var/www/html/SchoolERP/.htaccess:ro
+      - ./dev/seed-demo-admin.php:/opt/schoolerp/seed-demo-admin.php:ro
     depends_on:
       db:
         condition: service_healthy
@@ -30,9 +37,9 @@ services:
       MARIADB_ROOT_PASSWORD: ${SCHOOLERP_DB_ROOT_PASSWORD:?Use the cloud bootstrap script}
     volumes:
       - db_data:/var/lib/mysql
-      - ./dev/schema-only.sql:/docker-entrypoint-initdb.d/01-schema-only.sql:ro
+      - ./dev/demo-schema.sql:/docker-entrypoint-initdb.d/01-demo-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -h 127.0.0.1 --silent"]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 5s
       retries: 20

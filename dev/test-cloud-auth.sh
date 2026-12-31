@@ -5,40 +5,47 @@ base="${1:-http://localhost:8080/SchoolERP/}"
 base="${base%/}"
 jar="$(mktemp)"
 response="$(mktemp)"
-trap 'rm -f "$jar" "$response"' EXIT
-password="$(sed -n 's/^SCHOOLERP_DEMO_ADMIN_PASSWORD=//p' .env | head -n1)"
-if [[ -z "$password" ]]; then
-  echo "Missing cloud demo credentials." >&2
-  exit 1
-fi
-anonymous_status="$(curl -sS -o "$response" -w '%{http_code}' "$base/certificates/dashboard")"
-if [[ "$anonymous_status" != "307" && "$anonymous_status" != "302" ]]; then
-  echo "SECURITY FAIL: unauthenticated certificate dashboard returned HTTP $anonymous_status, expected redirect." >&2
-  exit 1
-fi
-login_status="$(curl -sS -c "$jar" -b "$jar" -o "$response" -w '%{http_code}' \
-  --data-urlencode 'email=cloud-demo@school.invalid' \
-  --data-urlencode "password=$password" \
-  "$base/home/admin_login")"
-if [[ "$login_status" != "303" && "$login_status" != "302" ]]; then
-  echo "AUTH FAIL: demo login returned HTTP $login_status, expected redirect." >&2
-  exit 1
-fi
-dashboard_status="$(curl -sS -c "$jar" -b "$jar" -o "$response" -w '%{http_code}' "$base/dashboard")"
-if [[ "$dashboard_status" != "200" ]]; then
-  echo "AUTH FAIL: logged-in dashboard returned HTTP $dashboard_status." >&2
-  exit 1
-fi
-if grep -qiE 'Fatal error|An uncaught Exception|A PHP Error was encountered|A Database Error Occurred' "$response"; then
-  echo "AUTH FAIL: logged-in dashboard contains a PHP/database error." >&2
-  exit 1
-fi
-# Confirm Apache never serves project internals through the forwarded browser port.
-for private_path in /dev/cloud-bootstrap.sh /.git/config /application/config/database.php; do
-  private_status="$(curl -sS -o "$response" -w '%{http_code}' "$base$private_path")"
-  if [[ "$private_status" != "403" ]]; then
-    echo "SECURITY FAIL: internal path $private_path returned HTTP $private_status, expected 403." >&2
-    exit 1
+headers="$(mktemp)"
+trap 'rm -f "$jar" "$response" "$headers"' EXIT
+password="$(sed -n 's/^SCHOOLERP_DEMO_ADMIN_PASSWORD=//p' .env)"
+[[ "$password" =~ ^[a-f0-9]{48}$ ]] || { echo "Invalid generated demo password." >&2; exit 1; }
+request() {
+  local status
+  status="$(curl -sS --max-time 15 -D "$headers" -o "$response" -w '%{http_code}' "$@")"
+  if grep -qiE 'Fatal error|An uncaught Exception|A PHP Error was encountered|A Database Error Occurred' "$response"; then
+    echo 'PHP/database error (response not logged).' >&2; exit 1
   fi
+  printf '%s' "$status"
+}
+expect_redirect() {
+  local status="$1" destination="$2"
+  [[ "$status" == 302 || "$status" == 303 || "$status" == 307 ]] ||
+    { echo "Expected redirect; got HTTP $status" >&2; exit 1; }
+  grep -Ei "^Location:" "$headers" | tr -d '\r' | grep -Eq "/$destination/?$" ||
+    { echo "Redirect destination mismatch." >&2; exit 1; }
+}
+status="$(request "$base/certificates/dashboard")"
+expect_redirect "$status" home
+status="$(request "$base/dashboard")"
+expect_redirect "$status" home
+status="$(request --data-urlencode 'email=cloud-demo@school.invalid' --data-urlencode 'password=wrong-synthetic-password' -c "$jar" -b "$jar" "$base/home/admin_login")"
+expect_redirect "$status" home
+status="$(request -c "$jar" -b "$jar" "$base/dashboard")"
+expect_redirect "$status" home
+status="$(request --data-urlencode 'email=cloud-demo@school.invalid' --data-urlencode "password=$password" -c "$jar" -b "$jar" "$base/home/admin_login")"
+expect_redirect "$status" dashboard
+status="$(request -c "$jar" -b "$jar" "$base/dashboard")"
+[[ "$status" == 200 ]] || { echo "Expected authenticated dashboard; got $status" >&2; exit 1; }
+grep -q 'Cloud Demo Administrator' "$response" || { echo 'Missing synthetic logged-in identity.' >&2; exit 1; }
+status="$(request -c "$jar" -b "$jar" "$base/dashboard/logout")"
+expect_redirect "$status" home
+status="$(request -c "$jar" -b "$jar" "$base/dashboard")"
+expect_redirect "$status" home
+status="$(request "$base/application/config/database.php")"
+[[ "$status" == 403 ]] || { echo "Expected denied application source; got $status" >&2; exit 1; }
+for private_path in /dev/seed-demo-admin.php /.git/config /school_erp.sql; do
+  status="$(request "$base$private_path")"
+  [[ "$status" == 403 || "$status" == 404 ]] ||
+    { echo "Unexpected status for a nonpublic demo path: $status" >&2; exit 1; }
 done
-echo "PASS: anonymous private endpoints redirect; internal files are blocked; demo admin login and dashboard work"
+echo "PASS: anonymous route, wrong password, valid login, dashboard, logout and no served private demo inputs"
