@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-url="${1:-http://localhost:8080/SchoolERP/}"
+cd "$(dirname "$0")/.."
+source dev/synthetic-smoke-guard.sh
+[[ "$#" -le 1 ]] || { echo 'Expected at most one synthetic demo URL.' >&2; exit 1; }
+base="$(normalize_synthetic_base "${1:-}")"
+require_synthetic_env
+url="$base/"
 response="$(mktemp)"
 trap 'rm -f "$response"' EXIT
 for attempt in $(seq 1 30); do
-  if curl --fail --silent --show-error --max-time 10 --output "$response" "$url"; then
+  if synthetic_curl --fail --silent --show-error --max-time 10 --output "$response" "$url"; then
     if grep -qiE 'Fatal error|An uncaught Exception|A PHP Error was encountered|A Database Error Occurred' "$response"; then
       echo "Application returned a PHP/database error (response not logged)." >&2
       exit 1
